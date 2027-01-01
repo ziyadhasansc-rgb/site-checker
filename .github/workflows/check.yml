@@ -1,0 +1,69 @@
+name: Site check
+# Only manual and timed runs: secrets are never exposed to pull requests.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [connection-test, daily, watch]
+        default: connection-test
+  # Switched on once the secrets exist:
+  # schedule:
+  #   - cron: "17 19 * * *"        # full scan, 00:17 PKT
+  #   - cron: "37 1-17/2 * * *"    # key pages
+permissions:
+  contents: read
+concurrency:
+  group: site-check-${{ github.event.inputs.mode || github.event.schedule }}
+env:
+  MODE: ${{ github.event.inputs.mode || (github.event.schedule == '17 19 * * *' && 'daily') || 'watch' }}
+  GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
+  SHEET_ID: ${{ secrets.SHEET_ID }}
+  REPORT_EMAIL: ${{ secrets.REPORT_EMAIL }}
+  GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+jobs:
+  connection-test:
+    if: github.event.inputs.mode == 'connection-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt && playwright install --with-deps chromium
+      - run: python tests/connection.py
+  scan:
+    if: github.event.inputs.mode != 'connection-test' && (github.event.inputs.mode == 'daily' || github.event.schedule == '17 19 * * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt && playwright install --with-deps chromium
+      - run: python checker/cloud.py scan --shard ${{ matrix.shard }} --shards 8
+  report:
+    needs: scan
+    if: always() && needs.scan.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt && playwright install --with-deps chromium
+      - run: python checker/cloud.py report --shards 8
+  watch:
+    if: github.event.inputs.mode == 'watch' || (github.event.schedule && github.event.schedule != '17 19 * * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt && playwright install --with-deps chromium
+      - run: python checker/cloud.py watch
