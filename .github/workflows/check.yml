@@ -31,6 +31,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q -r requirements.txt && playwright install --with-deps chromium
+      - name: Reachability (status and seconds only)
+        run: |
+          for url in https://www.socialchamp.com/ https://www.socialchamp.com/sitemap_index.xml https://www.socialchamp.com/blog/ https://www.socialchamp.com/blog/sitemap_index.xml; do
+            for ua in "Mozilla/5.0 (compatible; SocialChampSiteChecker/1.0)" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"; do
+              echo "REACH $url ${ua:13:10} $(curl -sL -o /dev/null -m 90 -A "$ua" -w '%{http_code} %{time_total}s' "$url")"
+            done
+          done
       - run: python tests/connection.py
   scan:
     if: github.event.inputs.mode != 'connection-test' && (github.event.inputs.mode == 'daily' || github.event.schedule == '17 19 * * *')
