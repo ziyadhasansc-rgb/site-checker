@@ -30,7 +30,16 @@ ORDER = {"Urgent": 0, "Important": 1, "Minor": 2}
 
 
 def sitemap_urls(url):
-    body = requests.get(url, headers={"User-Agent": UA}, timeout=30).text
+    for attempt in range(1, 5):  # a single slow answer must not lose the whole scan
+        try:
+            response = requests.get(url, headers={"User-Agent": UA}, timeout=60)
+            response.raise_for_status()
+            break
+        except requests.RequestException:
+            if attempt == 4:
+                raise
+            time.sleep(attempt * 10)
+    body = response.text
     locs = [html.unescape(x.strip()) for x in re.findall(r"<loc>(.*?)</loc>", body, re.S)]
     if "<sitemapindex" in body:
         return [u for child in locs for u in sitemap_urls(child)]
